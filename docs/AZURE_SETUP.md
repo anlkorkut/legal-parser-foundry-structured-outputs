@@ -9,7 +9,8 @@ authenticates with **`DefaultAzureCredential`** (your `az login` locally, Manage
 > - Foundry resource: `dayforce-aisearch-resource` / project `dayforce-aisearch` (RG `dayforce-aisearch`)
 > - Parser deployment: `gpt-5.4`, model version `2026-03-05`, SKU `GlobalStandard`, capacity `500`
 > - Existing ACR: `3e9d738dayforceaisearch90b2acr` (RG `dayforce-aisearch`)
-> - Existing VNet: `vnet-dayforce-foundry-agents-eus2` with delegated subnet `snet-agent-injection`
+> - Existing VNet: `vnet-dayforce-foundry-agents-eus2`; the template creates a dedicated delegated Container Apps subnet
+> - Existing APIM: `dayforce-aisearch-aigateway` (`https://dayforce-aisearch-aigateway.azure-api.net`)
 
 ## 0. Prerequisites
 
@@ -71,6 +72,7 @@ What the template provisions:
 - Internal backend Container App for the ASP.NET Core API.
 - Azure SQL logical server/database with `publicNetworkAccess` disabled.
 - SQL private endpoint on a non-delegated subnet and linked private DNS zone.
+- Existing Azure API Management API path `/valuecheck/api/*` for API consumers.
 - Managed-identity `AcrPull` for both containers and `Cognitive Services OpenAI User` for the API.
 
 Build and push images from the repo root. This machine is ARM64, so target Azure's common x64 runtime:
@@ -83,11 +85,10 @@ docker buildx build --platform linux/amd64 -t "$acr.azurecr.io/valuecheck-api:la
 docker buildx build --platform linux/amd64 -t "$acr.azurecr.io/valuecheck-web:latest" ./frontend --push
 ```
 
-Deploy with the sample parameter file. The SQL admin password is read from the shell and never stored
-in source control:
+Deploy with the sample parameter file. Azure SQL is provisioned with Entra-only authentication and
+the API user-assigned managed identity as SQL administrator:
 
 ```powershell
-$env:VALUECHECK_SQL_ADMIN_PASSWORD = "<temporary-strong-password>"
 az deployment group create `
   --resource-group dayforce-aisearch `
   --template-file infra/secure-network.bicep `
@@ -109,7 +110,13 @@ The API readiness endpoint includes the SQL probe only when `VALUECHECK_Sql__Ser
 
 ```powershell
 Invoke-RestMethod https://<frontend-fqdn>/api/health/ready
+Invoke-RestMethod https://dayforce-aisearch-aigateway.azure-api.net/valuecheck/api/health
 ```
+
+For this demo template, the app receives a secure SQL connection string secret so readiness can
+prove private-endpoint connectivity immediately after deployment. For production, replace that with
+a contained database user for the API managed identity and use the `Sql:Server` + `Sql:Database`
+settings described in [docs/LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md).
 
 ## 3. Azure Blob Storage (optional)
 

@@ -24,6 +24,9 @@ public sealed class FoundryOptions
     /// </summary>
     public string? TenantId { get; set; }
 
+    /// <summary>User-assigned managed identity client ID for hosted Azure environments.</summary>
+    public string? ManagedIdentityClientId { get; set; }
+
     /// <summary>Optional API key. When empty, DefaultAzureCredential (Entra ID) is used.</summary>
     public string? ApiKey { get; set; }
 

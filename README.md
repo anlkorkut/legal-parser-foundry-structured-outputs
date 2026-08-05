@@ -39,6 +39,7 @@ confidently parse** — so model spend stays proportional to genuine ambiguity.
 
 ```mermaid
 flowchart LR
+  APIM["Azure API Management<br/>existing gateway"]
     UI["Next.js UI<br/>shadcn/ui · TanStack Table<br/>react-dropzone · sonner"]
     API["ASP.NET Core API (.NET 10)<br/>upload · analyze · parse · preview · download"]
     RX["RegexLegalParser<br/>(deterministic)"]
@@ -47,6 +48,7 @@ flowchart LR
     SQL["Azure SQL<br/>private endpoint"]
     STORE["Blob / local disk"]
 
+    APIM -->|API facade| UI
     UI -->|same-origin /api proxy| API
     API --> RX
     API --> FY
@@ -206,8 +208,9 @@ COUNTY`, `PART OF FARM A, NOW KNOWN AS RED HAWK TRAIL PHASE 5`. Regenerate with
 - **No secrets in the repo.** The backend uses `DefaultAzureCredential` (Entra ID / `az login` /
   Managed Identity). `.env`, `.env.local`, and the local `storage/` folder are git-ignored.
 - The secure Azure path in [infra/secure-network.bicep](infra/secure-network.bicep) deploys the
-  frontend/backend as containers, keeps the API internal, and connects Azure SQL through private DNS
-  and a private endpoint with SQL public network access disabled.
+  frontend/backend as containers, keeps the API internal, exposes API routes through the existing
+  API Management gateway, and connects Azure SQL through private DNS and a private endpoint with SQL
+  public network access disabled.
 - Uploads are validated by extension and size (25 MB demo cap); CSV is written UTF-8 with BOM.
 - This tool **structures legal-description text only**. It does **not** provide legal advice and does
   **not** decide or imply any title-policy outcome.

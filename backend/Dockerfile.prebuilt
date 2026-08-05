@@ -1,0 +1,8 @@
+# Runtime-only image for environments where the API is published before docker build.
+# Run `dotnet publish ValueCheck.Api/ValueCheck.Api.csproj -c Release -o publish /p:UseAppHost=false` first.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY publish/ ./
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "ValueCheck.Api.dll"]

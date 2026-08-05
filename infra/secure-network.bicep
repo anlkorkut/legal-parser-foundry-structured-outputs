@@ -3,6 +3,9 @@ targetScope = 'resourceGroup'
 @description('Location for new resources. Existing Foundry, ACR, and VNet resources may live in other resource groups when parameterized.')
 param location string = resourceGroup().location
 
+@description('Location for Azure SQL. Kept separate because some subscriptions restrict SQL provisioning by region.')
+param sqlLocation string = 'swedencentral'
+
 @description('Short environment suffix used in resource names.')
 param environmentName string = 'demo'
 
@@ -30,8 +33,11 @@ param tenantId string = 'c86c0120-515f-48f6-bd0c-2c96501f65f2'
 @description('Existing VNet that hosts the Container Apps environment subnet and SQL private endpoint subnet.')
 param existingVnetName string = 'vnet-dayforce-foundry-agents-eus2'
 
-@description('Existing subnet delegated to Microsoft.App/environments for the Container Apps environment.')
-param containerAppsSubnetName string = 'snet-agent-injection'
+@description('Subnet created or updated for the Container Apps environment. It must be delegated to Microsoft.App/environments.')
+param containerAppsSubnetName string = 'snet-valuecheck-container-apps'
+
+@description('Address prefix for the Container Apps environment subnet. Use /23 or larger for Azure Container Apps.')
+param containerAppsSubnetAddressPrefix string = '172.24.2.0/23'
 
 @description('Subnet created or updated for private endpoints. It must not be delegated.')
 param privateEndpointSubnetName string = 'snet-private-endpoints'
@@ -40,29 +46,31 @@ param privateEndpointSubnetName string = 'snet-private-endpoints'
 param privateEndpointSubnetAddressPrefix string = '172.24.10.0/24'
 
 @description('Azure SQL logical server name. Must be globally unique.')
-param sqlServerName string = toLower('valuecheck-sql-${uniqueString(subscription().id, resourceGroup().id, environmentName)}')
+param sqlServerName string = toLower('valuecheck-sql-${uniqueString(subscription().id, resourceGroup().id, environmentName, sqlLocation)}')
 
 @description('Azure SQL database name that represents ValueCheck source-of-truth legal data.')
 param sqlDatabaseName string = 'valuecheck-legal-source'
 
-@description('SQL administrator login used only for provisioning and initial Entra user setup.')
-param sqlAdministratorLogin string = 'valuecheckadmin'
+@description('Display name used for the API managed identity SQL administrator.')
+param sqlEntraAdministratorLogin string = 'valuecheck-api-managed-identity'
 
-@secure()
-@description('SQL administrator password. Pass from an environment variable or secure parameter store; do not commit it.')
-param sqlAdministratorPassword string
-
-@description('Optional Entra administrator display name for the SQL server.')
-param entraSqlAdministratorLogin string = ''
-
-@description('Optional Entra administrator object ID for the SQL server.')
-param entraSqlAdministratorObjectId string = ''
+@description('User-assigned managed identity name used by the API for Foundry and Azure SQL data-plane access.')
+param apiIdentityName string = take(toLower('valuecheck-${environmentName}-api-uai'), 128)
 
 @description('Name of the private DNS zone for Azure SQL private endpoints.')
 param sqlPrivateDnsZoneName string = 'privatelink${environment().suffixes.sqlServerHostname}'
 
 @description('Optional Application Insights connection string to pass through to the backend.')
 param applicationInsightsConnectionString string = ''
+
+@description('Existing API Management service used as an API facade for ValueCheck API routes.')
+param apimServiceName string = 'dayforce-aisearch-aigateway'
+
+@description('API Management API identifier for this app.')
+param apimApiId string = 'valuecheck-legal-parser'
+
+@description('API Management public path prefix for this app API.')
+param apimApiPath string = 'valuecheck'
 
 @description('Tags applied to new resources.')
 param tags object = {
@@ -77,9 +85,92 @@ var apiContainerAppName = take('${namePrefix}-api', 32)
 var webContainerAppName = take('${namePrefix}-web', 32)
 var sqlPrivateEndpointName = take('${namePrefix}-sql-pe', 80)
 var sqlPrivateDnsLinkName = take('${namePrefix}-sql-dns-link', 80)
+var containerPullIdentityName = take('${namePrefix}-pull-uai', 128)
 var foundryEndpoint = 'https://${foundryAccountName}.cognitiveservices.azure.com/'
+var acrCredentials = existingRegistry.listCredentials()
+var acrUsername = acrCredentials.username
+var acrPassword = acrCredentials.passwords[0].value
 var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 var cognitiveServicesOpenAiUserRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+var frontendUrl = 'https://${webContainerAppName}.${containerAppsEnvironment.properties.defaultDomain}'
+var internalApiUrl = 'https://${apiContainerAppName}.internal.${containerAppsEnvironment.properties.defaultDomain}'
+
+var apimOperations = [
+  {
+    name: 'upload-file'
+    displayName: 'Upload file'
+    method: 'POST'
+    urlTemplate: '/api/files/upload'
+    templateParameters: []
+  }
+  {
+    name: 'analyze-columns'
+    displayName: 'Analyze columns'
+    method: 'POST'
+    urlTemplate: '/api/files/analyze-columns'
+    templateParameters: []
+  }
+  {
+    name: 'start-parse'
+    displayName: 'Start parse job'
+    method: 'POST'
+    urlTemplate: '/api/parse'
+    templateParameters: []
+  }
+  {
+    name: 'get-parse-status'
+    displayName: 'Get parse status'
+    method: 'GET'
+    urlTemplate: '/api/parse/{id}/status'
+    templateParameters: [
+      {
+        name: 'id'
+        type: 'string'
+        required: true
+      }
+    ]
+  }
+  {
+    name: 'get-parse-preview'
+    displayName: 'Get parse preview'
+    method: 'GET'
+    urlTemplate: '/api/parse/{id}/preview'
+    templateParameters: [
+      {
+        name: 'id'
+        type: 'string'
+        required: true
+      }
+    ]
+  }
+  {
+    name: 'download-parse'
+    displayName: 'Download parse result'
+    method: 'GET'
+    urlTemplate: '/api/parse/{id}/download'
+    templateParameters: [
+      {
+        name: 'id'
+        type: 'string'
+        required: true
+      }
+    ]
+  }
+  {
+    name: 'health'
+    displayName: 'Health'
+    method: 'GET'
+    urlTemplate: '/api/health'
+    templateParameters: []
+  }
+  {
+    name: 'readiness'
+    displayName: 'Readiness'
+    method: 'GET'
+    urlTemplate: '/api/health/ready'
+    templateParameters: []
+  }
+]
 
 resource existingRegistry 'Microsoft.ContainerRegistry/registries@2023-11-01-preview' existing = {
   name: containerRegistryName
@@ -89,13 +180,28 @@ resource existingFoundry 'Microsoft.CognitiveServices/accounts@2024-10-01' exist
   name: foundryAccountName
 }
 
+resource existingApim 'Microsoft.ApiManagement/service@2024-05-01' existing = {
+  name: apimServiceName
+}
+
 resource existingVnet 'Microsoft.Network/virtualNetworks@2024-05-01' existing = {
   name: existingVnetName
 }
 
-resource containerAppsSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' existing = {
+resource containerAppsSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
   parent: existingVnet
   name: containerAppsSubnetName
+  properties: {
+    addressPrefix: containerAppsSubnetAddressPrefix
+    delegations: [
+      {
+        name: 'Microsoft.App.environments'
+        properties: {
+          serviceName: 'Microsoft.App/environments'
+        }
+      }
+    ]
+  }
 }
 
 resource privateEndpointSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
@@ -116,6 +222,28 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
       name: 'PerGB2018'
     }
     retentionInDays: 30
+  }
+}
+
+resource containerPullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: containerPullIdentityName
+  location: location
+  tags: tags
+}
+
+resource apiIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: apiIdentityName
+  location: location
+  tags: tags
+}
+
+resource containerPullAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(existingRegistry.id, containerPullIdentity.id, 'acr-pull')
+  scope: existingRegistry
+  properties: {
+    principalId: containerPullIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: acrPullRoleDefinitionId
   }
 }
 
@@ -147,30 +275,27 @@ resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2025-02-02-
 
 resource sqlServer 'Microsoft.Sql/servers@2024-05-01-preview' = {
   name: sqlServerName
-  location: location
+  location: sqlLocation
   tags: tags
-  properties: union({
-    administratorLogin: sqlAdministratorLogin
-    administratorLoginPassword: sqlAdministratorPassword
+  properties: {
     minimalTlsVersion: '1.2'
     publicNetworkAccess: 'Disabled'
     version: '12.0'
-  }, !empty(entraSqlAdministratorLogin) && !empty(entraSqlAdministratorObjectId) ? {
     administrators: {
       administratorType: 'ActiveDirectory'
-      azureADOnlyAuthentication: false
-      login: entraSqlAdministratorLogin
-      principalType: 'User'
-      sid: entraSqlAdministratorObjectId
+      azureADOnlyAuthentication: true
+      login: sqlEntraAdministratorLogin
+      principalType: 'Application'
+      sid: apiIdentity.properties.principalId
       tenantId: tenantId
     }
-  } : {})
+  }
 }
 
 resource sqlDatabase 'Microsoft.Sql/servers/databases@2024-05-01-preview' = {
   parent: sqlServer
   name: sqlDatabaseName
-  location: location
+  location: sqlLocation
   tags: tags
   sku: {
     name: 'Basic'
@@ -241,7 +366,11 @@ resource apiContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned,UserAssigned'
+    userAssignedIdentities: {
+      '${containerPullIdentity.id}': {}
+      '${apiIdentity.id}': {}
+    }
   }
   properties: {
     managedEnvironmentId: containerAppsEnvironment.id
@@ -250,7 +379,14 @@ resource apiContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
       registries: [
         {
           server: existingRegistry.properties.loginServer
-          identity: 'system'
+          username: acrUsername
+          passwordSecretRef: 'acr-password'
+        }
+      ]
+      secrets: [
+        {
+          name: 'acr-password'
+          value: acrPassword
         }
       ]
       ingress: {
@@ -282,6 +418,10 @@ resource apiContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
               value: tenantId
             }
             {
+              name: 'VALUECHECK_Foundry__ManagedIdentityClientId'
+              value: apiIdentity.properties.clientId
+            }
+            {
               name: 'VALUECHECK_Sql__Server'
               value: sqlServer.properties.fullyQualifiedDomainName
             }
@@ -290,12 +430,16 @@ resource apiContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
               value: sqlDatabase.name
             }
             {
+              name: 'VALUECHECK_Sql__ManagedIdentityClientId'
+              value: apiIdentity.properties.clientId
+            }
+            {
               name: 'VALUECHECK_Sql__ConnectionTimeoutSeconds'
               value: '15'
             }
             {
               name: 'VALUECHECK_Cors__AllowedOrigins__0'
-              value: 'https://${webContainerAppName}.${containerAppsEnvironment.properties.defaultDomain}'
+              value: frontendUrl
             }
             {
               name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
@@ -314,6 +458,9 @@ resource apiContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
       }
     }
   }
+  dependsOn: [
+    containerPullAcrPull
+  ]
 }
 
 resource webContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
@@ -321,7 +468,10 @@ resource webContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned,UserAssigned'
+    userAssignedIdentities: {
+      '${containerPullIdentity.id}': {}
+    }
   }
   properties: {
     managedEnvironmentId: containerAppsEnvironment.id
@@ -330,7 +480,14 @@ resource webContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
       registries: [
         {
           server: existingRegistry.properties.loginServer
-          identity: 'system'
+          username: acrUsername
+          passwordSecretRef: 'acr-password'
+        }
+      ]
+      secrets: [
+        {
+          name: 'acr-password'
+          value: acrPassword
         }
       ]
       ingress: {
@@ -347,7 +504,7 @@ resource webContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
           env: [
             {
               name: 'BACKEND_API_BASE_URL'
-              value: 'https://${apiContainerAppName}.${containerAppsEnvironment.properties.defaultDomain}'
+              value: internalApiUrl
             }
           ]
           resources: {
@@ -362,43 +519,63 @@ resource webContainerApp 'Microsoft.App/containerApps@2025-02-02-preview' = {
       }
     }
   }
-}
-
-resource apiAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(existingRegistry.id, apiContainerApp.id, 'acr-pull')
-  scope: existingRegistry
-  properties: {
-    principalId: apiContainerApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: acrPullRoleDefinitionId
-  }
-}
-
-resource webAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(existingRegistry.id, webContainerApp.id, 'acr-pull')
-  scope: existingRegistry
-  properties: {
-    principalId: webContainerApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: acrPullRoleDefinitionId
-  }
+  dependsOn: [
+    containerPullAcrPull
+  ]
 }
 
 resource apiFoundryOpenAiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(existingFoundry.id, apiContainerApp.id, 'foundry-openai-user')
+  name: guid(existingFoundry.id, apiIdentity.id, 'foundry-openai-user')
   scope: existingFoundry
   properties: {
-    principalId: apiContainerApp.identity.principalId
+    principalId: apiIdentity.properties.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: cognitiveServicesOpenAiUserRoleDefinitionId
   }
 }
 
-output frontendUrl string = 'https://${webContainerAppName}.${containerAppsEnvironment.properties.defaultDomain}'
-output internalApiUrl string = 'https://${apiContainerAppName}.${containerAppsEnvironment.properties.defaultDomain}'
+resource apimApi 'Microsoft.ApiManagement/service/apis@2024-05-01' = {
+  parent: existingApim
+  name: apimApiId
+  properties: {
+    apiRevision: '1'
+    apiType: 'http'
+    displayName: 'ValueCheck Legal Parser API'
+    path: apimApiPath
+    protocols: [
+      'https'
+    ]
+    serviceUrl: frontendUrl
+    subscriptionRequired: false
+    type: 'http'
+  }
+}
+
+resource apimApiOperations 'Microsoft.ApiManagement/service/apis/operations@2024-05-01' = [for operation in apimOperations: {
+  parent: apimApi
+  name: operation.name
+  properties: {
+    displayName: operation.displayName
+    method: operation.method
+    urlTemplate: operation.urlTemplate
+    templateParameters: operation.templateParameters
+    responses: [
+      {
+        statusCode: 200
+      }
+    ]
+  }
+}]
+
+output frontendUrl string = frontendUrl
+output apimApiUrl string = 'https://${apimServiceName}.azure-api.net/${apimApiPath}'
+output internalApiUrl string = internalApiUrl
 output sqlServerFullyQualifiedDomainName string = sqlServer.properties.fullyQualifiedDomainName
 output sqlPublicNetworkAccess string = sqlServer.properties.publicNetworkAccess
 output sqlDatabaseId string = sqlDatabase.id
 output apiManagedIdentityPrincipalId string = apiContainerApp.identity.principalId
+output apiUserAssignedIdentityPrincipalId string = apiIdentity.properties.principalId
+output apiUserAssignedIdentityClientId string = apiIdentity.properties.clientId
+output containerPullIdentityPrincipalId string = containerPullIdentity.properties.principalId
 output foundryEndpoint string = foundryEndpoint
 output foundryDeployment string = foundryDeploymentName

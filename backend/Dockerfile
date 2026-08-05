@@ -1,6 +1,6 @@
 # Multi-stage build for the ValueCheck ASP.NET Core API (.NET 10).
 # Build context is the ./backend folder.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.200 AS build
 WORKDIR /src
 COPY ValueCheck.Api/*.csproj ValueCheck.Api/
 RUN dotnet restore ValueCheck.Api/ValueCheck.Api.csproj

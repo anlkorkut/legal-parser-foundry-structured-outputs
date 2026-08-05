@@ -1,0 +1,13 @@
+# Runtime-only image for environments where dependencies are built before docker build.
+# Run `npm run build` first so `.next/standalone` and `.next/static` exist.
+FROM node:24-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV BACKEND_API_BASE_URL=http://localhost:5176
+
+COPY .next/standalone ./
+COPY .next/static ./.next/static
+
+EXPOSE 3000
+CMD ["node", "server.js"]

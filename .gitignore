@@ -4,6 +4,8 @@
 **/.next/
 **/out/
 **/dist/
+**/publish/
+.deploy-tag
 
 # Dependencies
 **/node_modules/

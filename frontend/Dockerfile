@@ -1,10 +1,14 @@
 # Multi-stage build for the Next.js frontend (standalone output).
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm config set fetch-retries 5 \
+	&& npm config set fetch-retry-factor 2 \
+	&& npm config set fetch-retry-mintimeout 20000 \
+	&& npm config set fetch-retry-maxtimeout 120000
+RUN npm ci --include=dev
 
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -12,7 +16,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN mkdir -p public
 RUN npm run build
 
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

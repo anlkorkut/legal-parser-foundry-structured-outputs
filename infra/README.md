@@ -6,6 +6,7 @@ This folder contains the deployment template that makes the POC closer to ValueC
 
 - Frontend: public Azure Container App running the Next.js standalone container.
 - Backend: internal Azure Container App running the ASP.NET Core API.
+- APIM: existing `dayforce-aisearch-aigateway` publishes `/valuecheck/api/*` for API consumers.
 - Browser to API: browser calls the frontend origin under `/api/*`; the Next.js server proxies to the internal backend with `BACKEND_API_BASE_URL`.
 - SQL: Azure SQL logical server with `publicNetworkAccess` disabled, a private endpoint, and `privatelink.database.windows.net` private DNS linked to the VNet.
 - Foundry: existing `dayforce-aisearch-resource` account and `gpt-5.4` deployment, accessed by the API's managed identity.
@@ -16,7 +17,8 @@ The demo parameter file defaults to the existing resources in subscription `3e9d
 - Foundry account: `dayforce-aisearch-resource`
 - Foundry deployment: `gpt-5.4`
 - VNet: `vnet-dayforce-foundry-agents-eus2`
-- Container Apps subnet: `snet-agent-injection`
+- Container Apps subnet: `snet-valuecheck-container-apps` (created by the template)
+- APIM: `dayforce-aisearch-aigateway`
 
 ## Build Images
 
@@ -32,13 +34,13 @@ docker buildx build --platform linux/amd64 -t "$acr.azurecr.io/valuecheck-web:la
 
 ## Deploy
 
-Set the SQL admin password in the shell only. The `.bicepparam` file reads it with `readEnvironmentVariable`; do not commit it.
+Azure SQL is deployed with Entra-only authentication. The API user-assigned managed identity is set
+as the SQL administrator and no SQL password is required.
 
 ```powershell
 az login --tenant c86c0120-515f-48f6-bd0c-2c96501f65f2
 az account set --subscription 3e9d738a-eb73-48bb-b967-e33eff4b0935
 
-$env:VALUECHECK_SQL_ADMIN_PASSWORD = "<temporary-strong-password>"
 az deployment group create `
   --resource-group dayforce-aisearch `
   --template-file infra/secure-network.bicep `
@@ -56,3 +58,5 @@ ALTER ROLE db_datawriter ADD MEMBER [<api-managed-identity-name>];
 ```
 
 For read-only source-of-truth access, omit `db_datawriter` and expose stored procedures or views with narrower grants.
+
+The demo template also passes a secure SQL connection string secret to the API so `/health/ready` can validate private SQL connectivity immediately. Replace that with Managed Identity database users for production.

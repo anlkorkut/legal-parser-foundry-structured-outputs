@@ -21,6 +21,7 @@ flowchart TB
     end
 
     subgraph Azure["Azure"]
+        APIM["API Management<br/>dayforce-aisearch-aigateway"]
         AOAI["Azure OpenAI / Foundry<br/>chat deployment (Structured Outputs)"]
         SQL["Azure SQL Database<br/>private endpoint · public access disabled"]
         BLOB["Azure Blob Storage<br/>uploads + generated CSV"]
@@ -28,6 +29,7 @@ flowchart TB
         AI["Application Insights<br/>(telemetry)"]
     end
 
+    APIM -->|"/valuecheck/api/*"| UI
     UI -->|"multipart upload"| FILES
     UI -->|"analyze / parse / preview / download"| PARSE
     FILES --> SS
@@ -54,6 +56,7 @@ the ValueCheck shape more closely:
 
 - The frontend runs as a public Azure Container App.
 - The backend runs as an internal Azure Container App in the same Container Apps environment.
+- Existing Azure API Management publishes `/valuecheck/api/*` as the API facade.
 - Browser requests use the Next.js same-origin `/api/*` proxy; only the frontend is public.
 - The API reaches Azure SQL through VNet integration, a SQL private endpoint, and private DNS.
 - The SQL server has public network access disabled.
@@ -62,6 +65,8 @@ the ValueCheck shape more closely:
 ```mermaid
 flowchart LR
     USER["Browser"] --> WEB["Frontend Container App<br/>external ingress"]
+    CLIENT["API client"] --> APIM["API Management<br/>/valuecheck/api/*"]
+    APIM --> WEB
     WEB -->|"server-side proxy<br/>BACKEND_API_BASE_URL"| APIAPP["API Container App<br/>internal ingress"]
     APIAPP -->|"VNet egress + private DNS"| SQLPE["SQL private endpoint"]
     SQLPE --> SQLDB["Azure SQL<br/>public access disabled"]

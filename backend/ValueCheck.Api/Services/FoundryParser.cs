@@ -70,9 +70,13 @@ public sealed class FoundryParser : IFoundryParser
                         cliOptions.TenantId = _options.TenantId;
                     }
 
+                    var managedIdentityCredential = string.IsNullOrWhiteSpace(_options.ManagedIdentityClientId)
+                        ? new ManagedIdentityCredential()
+                        : new ManagedIdentityCredential(_options.ManagedIdentityClientId);
+
                     _credential = new ChainedTokenCredential(
                         new AzureCliCredential(cliOptions),
-                        new ManagedIdentityCredential());
+                        managedIdentityCredential);
                 }
                 catch (Exception ex)
                 {
