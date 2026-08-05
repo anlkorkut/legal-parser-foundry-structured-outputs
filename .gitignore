@@ -1,0 +1,42 @@
+# Build outputs
+**/bin/
+**/obj/
+**/.next/
+**/out/
+**/dist/
+
+# Dependencies
+**/node_modules/
+
+# Local runtime storage (uploaded + generated files)
+backend/ValueCheck.Api/storage/
+samples/_smoke_output.csv
+storage/
+backend/_serverlog.txt
+
+# Environment & secrets
+**/.env
+**/.env.local
+**/.env.*.local
+**/appsettings.Development.json
+*.user
+
+# Personal Copilot / prompt / local shortcut files
+.github/copilot-instructions.md
+prompt.md
+resources.md
+docs/foundry-prompt.md
+*.prompt.md
+*.instructions.md
+*.url
+.$*.bkp
+
+# Python
+**/__pycache__/
+**/.venv*/
+
+# IDE / OS
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,15 @@
+using './secure-network.bicep'
+
+param location = 'eastus2'
+param environmentName = 'demo'
+param apiImage = '3e9d738dayforceaisearch90b2acr.azurecr.io/valuecheck-api:latest'
+param webImage = '3e9d738dayforceaisearch90b2acr.azurecr.io/valuecheck-web:latest'
+param containerRegistryName = '3e9d738dayforceaisearch90b2acr'
+param foundryAccountName = 'dayforce-aisearch-resource'
+param foundryDeploymentName = 'gpt-5.4'
+param tenantId = 'c86c0120-515f-48f6-bd0c-2c96501f65f2'
+param existingVnetName = 'vnet-dayforce-foundry-agents-eus2'
+param containerAppsSubnetName = 'snet-agent-injection'
+param privateEndpointSubnetName = 'snet-private-endpoints'
+param privateEndpointSubnetAddressPrefix = '172.24.10.0/24'
+param sqlAdministratorPassword = readEnvironmentVariable('VALUECHECK_SQL_ADMIN_PASSWORD')

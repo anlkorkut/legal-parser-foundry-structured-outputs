@@ -1,0 +1,49 @@
+{
+  "name": "legal_parse_result",
+  "description": "Structured Value Check / SoftPro fields extracted from a single property legal description.",
+  "strict": true,
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "Sub": { "type": ["string", "null"] },
+      "SubName": { "type": ["string", "null"] },
+      "SubName_NoFiling": { "type": ["string", "null"] },
+      "Filing": { "type": ["string", "null"] },
+      "Amendment": { "type": ["string", "null"] },
+      "Replat": { "type": ["string", "null"] },
+      "Phase": { "type": ["string", "null"] },
+      "Block": { "type": ["string", "null"] },
+      "Lot": { "type": ["string", "null"] },
+      "HighLot": { "type": ["string", "null"] },
+      "LowLot": { "type": ["string", "null"] },
+      "Tract": { "type": ["string", "null"] },
+      "Parcel": { "type": ["string", "null"] },
+      "Section": { "type": ["string", "null"] },
+      "Township": { "type": ["string", "null"] },
+      "QuarterSection": { "type": ["string", "null"] },
+      "partial": { "type": ["string", "null"] },
+      "confidence": { "type": "number" },
+      "needs_review": { "type": "boolean" },
+      "review_reason": { "type": "string" },
+      "source_spans": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field_name": { "type": "string" },
+            "value": { "type": "string" },
+            "source_span": { "type": "string" }
+          },
+          "required": ["field_name", "value", "source_span"]
+        }
+      }
+    },
+    "required": [
+      "Sub", "SubName", "SubName_NoFiling", "Filing", "Amendment", "Replat", "Phase", "Block",
+      "Lot", "HighLot", "LowLot", "Tract", "Parcel", "Section", "Township", "QuarterSection",
+      "partial", "confidence", "needs_review", "review_reason", "source_spans"
+    ]
+  }
+}
